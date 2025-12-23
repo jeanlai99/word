@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>智慧型英文單字教練</title>
+    <style>
+        body { font-family: 'PingFang TC', 'Microsoft JhengHei', sans-serif; background: #f0f4f8; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+        .container { background: white; padding: 40px; border-radius: 20px; box-shadow: 0 15px 35px rgba(0,0,0,0.1); width: 100%; max-width: 500px; text-align: center; }
+        .level-select { margin-bottom: 20px; }
+        .status { font-size: 12px; color: #aaa; margin-bottom: 15px; }
+        .chinese-hint { font-size: 28px; font-weight: bold; color: #2d3436; margin-bottom: 5px; }
+        .word-display { font-size: 42px; font-weight: bold; color: #0984e3; margin: 15px 0; min-height: 50px; letter-spacing: 2px; }
+        .example-sentence { font-size: 15px; color: #636e72; background: #f9f9f9; padding: 10px; border-radius: 8px; margin: 15px 0; display: none; text-align: left; }
+        .hearts { color: #e17055; font-size: 20px; margin-bottom: 10px; }
+        input { width: 100%; padding: 15px; border: 2px solid #dfe6e9; border-radius: 12px; font-size: 20px; text-align: center; outline: none; box-sizing: border-box; }
+        input.error { border-color: #ff7675; animation: shake 0.2s; }
+        @keyframes shake { 0%, 100% {transform: translateX(0);} 25% {transform: translateX(-5px);} 75% {transform: translateX(5px);} }
+        .btns { display: flex; gap: 10px; margin-top: 20px; }
+        button { flex: 1; padding: 12px; border: none; border-radius: 10px; cursor: pointer; font-weight: bold; font-size: 16px; transition: 0.2s; }
+        .btn-speak { background: #55efc4; color: #00b894; }
+        .btn-next { background: #74b9ff; color: #0984e3; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="status" class="status">正在同步萬字庫...</div>
+    
+    <div class="level-select">
+        <select id="lvSelect" onchange="nextWord()">
+            <option value="easy">初級 (2000字)</option>
+            <option value="medium">中級 (5000字)</option>
+            <option value="hard" selected>高級 (10000字)</option>
+        </select>
+    </div>
+
+    <div class="chinese-hint" id="chineseMeaning">讀取中...</div>
+    <div class="word-display" id="displayWord">_ _ _</div>
+    <div class="hearts" id="hearts">❤️❤️❤️</div>
+    
+    <input type="text" id="userInput" placeholder="請拼寫單字" autocomplete="off">
+    
+    <div class="example-sentence" id="exampleBox">
+        <b>Example:</b> <span id="exampleText"></span>
+    </div>
+
+    <div class="btns">
+        <button class="btn-speak" onclick="playVoice()">🔊 聽音</button>
+        <button class="btn-next" onclick="nextWord()">跳過</button>
+    </div>
+</div>
+
+<script>
+    let allWords = [];
+    let currentWord = "";
+    let attempts = 0;
+
+    // 1. 初始化字庫
+    async function init() {
+        try {
+            const response = await fetch('https://raw.githubusercontent.com/first20hours/google-10000-english/master/google-10000-english-usa-no-swears.txt');
+            const data = await response.text();
+            allWords = data.split('\n').filter(w => w.length > 3);
+            document.getElementById('status').innerText = "✅ 5000+ 字庫已連線";
+            nextWord();
+        } catch (e) {
+            document.getElementById('status').innerText = "❌ 字庫加載失敗";
+        }
+    }
+
+    // 2. 核心功能：下一題
+    async function nextWord() {
+        const lv = document.getElementById('lvSelect').value;
+        let range = lv === 'easy' ? [0, 1500] : (lv === 'medium' ? [1501, 4000] : [4001, 8000]);
+        const randomIndex = Math.floor(Math.random() * (range[1] - range[0])) + range[0];
+        currentWord = allWords[randomIndex].trim();
+        
+        attempts = 0;
+        updateHearts();
+        
+        const input = document.getElementById('userInput');
+        document.getElementById('displayWord').innerText = "_ ".repeat(currentWord.length);
+        document.getElementById('displayWord').style.color = "#0984e3"; 
+        input.value = "";
+        input.placeholder = "請拼寫單字";
+        input.disabled = false; // 確保輸入框是啟用的
+        input.classList.remove('error');
+        document.getElementById('exampleBox').style.display = "none";
+        document.getElementById('chineseMeaning').innerText = "翻譯中...";
+        
+        fetchChinese(currentWord);
+        fetchExample(currentWord);
+        playVoice();
+        input.focus();
+    }
+
+    // 3. 翻譯與例句功能
+    async function fetchChinese(word) {
+        try {
+            const res = await fetch(`https://api.mymemory.translated.net/get?q=${word}&langpair=en|zh-TW`);
+            const data = await res.json();
+            document.getElementById('chineseMeaning').innerText = data.responseData.translatedText;
+        } catch (e) {
+            document.getElementById('chineseMeaning').innerText = "無法載入翻譯";
+        }
+    }
+
+    async function fetchExample(word) {
+        try {
+            const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${word}`);
+            const data = await res.json();
+            const meanings = data[0].meanings;
+            let example = "No example available.";
+            for (let m of meanings) {
+                for (let d of m.definitions) {
+                    if (d.example) { example = d.example; break; }
+                }
+            }
+            document.getElementById('exampleText').innerText = example;
+        } catch (e) {
+            document.getElementById('exampleText').innerText = "未找到相關例句。";
+        }
+    }
+
+    // 4. 檢查邏輯 (修正 Enter 沒反應的問題)
+    document.addEventListener('keydown', function(e) {
+        // 如果是按下 Enter 鍵
+        if (e.key === 'Enter') {
+            // 情況 A：如果已經失敗三次顯示答案了，按 Enter 直接下一題
+            if (attempts >= 3) {
+                nextWord();
+                return;
+            }
+
+            // 情況 B：正常拼寫檢查
+            const input = document.getElementById('userInput');
+            // 確保當前焦點在輸入框，或者是在顯示結果階段
+            if (document.activeElement === input || attempts >= 3) {
+                const val = input.value.trim().toLowerCase();
+                if (val === "") return; // 空白不處理
+
+                if (val === currentWord.toLowerCase()) {
+                    handleSuccess();
+                } else {
+                    handleWrong();
+                }
+            }
+        }
+    });
+
+    function handleSuccess() {
+        document.getElementById('displayWord').innerText = currentWord;
+        document.getElementById('displayWord').style.color = "#00b894";
+        document.getElementById('exampleBox').style.display = "block";
+        playVoice();
+        // 答對後三秒自動下一題，但你也可以直接按 Enter 提早結束
+        attempts = 3; // 標記為可跳過狀態
+    }
+
+    function handleWrong() {
+        attempts++;
+        updateHearts();
+        const input = document.getElementById('userInput');
+        
+        input.value = ""; // 自動清除錯誤拼字
+        input.classList.add('error');
+        setTimeout(() => input.classList.remove('error'), 300);
+        
+        if (attempts >= 3) {
+            document.getElementById('displayWord').innerText = currentWord;
+            document.getElementById('displayWord').style.color = "#ff7675";
+            document.getElementById('exampleBox').style.display = "block";
+            input.value = "";
+            input.placeholder = "請觀察答案，按 Enter 繼續";
+        }
+    }
+
+    function updateHearts() {
+        const h = "❤️".repeat(Math.max(0, 3 - attempts)) + "🖤".repeat(Math.min(3, attempts));
+        document.getElementById('hearts').innerText = h;
+    }
+
+    function playVoice() {
+        const utter = new SpeechSynthesisUtterance(currentWord);
+        utter.lang = 'en-US';
+        window.speechSynthesis.speak(utter);
+    }
+
+    init();
+</script>
+
+</body>
+</html>
